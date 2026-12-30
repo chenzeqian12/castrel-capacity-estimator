@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Castrel 售前算力评估计算器 · v1.1</title>
+<link rel="icon" href="data:," />
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <div class="hero-top">
+      <div class="brand"><span class="brand-mark">C</span> CASTREL · CAPACITY ESTIMATOR</div>
+      <div class="hero-meta">
+        <a href="/en.html" style="display:inline-flex;align-items:center;gap:6px;background:#0e7c6b;color:#fff;font-size:12px;font-weight:700;text-decoration:none;border-radius:999px;padding:6px 14px;box-shadow:0 2px 8px rgba(0,0,0,.25);">简体中文</a>
+        <span class="tag">v1.1</span>
+        <span>2026-12-29</span>
+      </div>
+    </div>
+    <h1>售前算力评估计算器</h1>
+    <p>勾选场景 → 配置业务量 → 计算算力需求 → 推荐模型与 GPU 配置。</p>
+    <div class="hero-tags">
+      <span>22 个场景</span>
+      <span>18 款 GPU</span>
+      <span>先算需求 · 再推配置</span>
+      <span>模型 / GPU 生态联动</span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!-- ============ FORM ============ -->
+  <section class="panel form-panel" aria-label="输入参数">
+    <div class="form-row">
+      <div class="row-label">
+        <div class="row-num">01</div>
+        <div class="row-title">选择场景</div>
+        <div class="row-hint">22 个场景 · 可多选</div>
+      </div>
+      <div>
+        <div class="text-actions">
+          <button type="button" class="link-btn" id="btnAll">全选</button>
+          <button type="button" class="link-btn" id="btnNone">清空</button>
+        </div>
+        <div class="cat-filter" id="catFilter"></div>
+        <div id="ucGrid"></div>
+      </div>
+    </div>
+
+    <div class="form-row">
+      <div class="row-label">
+        <div class="row-num">02</div>
+        <div class="row-title">业务量参数</div>
+        <div class="row-hint">按场景填写，支持滑块或精确输入</div>
+      </div>
+      <div id="paramsWrap"></div>
+      <div class="toggles"><div class="toggle"><input type="checkbox" id="ha" /><label for="ha">高可用 N+1 提示</label></div></div>
+    </div>
+
+
+    <details class="advanced">
+      <summary>计算口径与基线说明</summary>
+      <div class="advanced-body">
+        <p class="advanced-note">
+          每日 LLM Tokens = base_tokens + Σ(业务参数 × 驱动系数)；峰值吞吐 = 每日 Tokens × 峰均比 ÷ 86400
+          （高吞吐 3.0 / 均衡 1.5 / 深度推理 2.0）；通用池实例 = ceil(峰值 ÷ 单实例吞吐)；
+          深度池实例 = max(ceil(峰值 ÷ 单实例吞吐), 峰值并发任务数)；每实例卡数 = ceil(有效显存 ÷ 单卡显存)，
+          MoE 模型在支持 FP8 的 GPU 上有效显存按 50% 估算；单实例超过 8 卡判定为需多机分布。
+          口径统一为总 token（总 TPM），不混用输出 tps 与总 token。
+        </p>
+      </div>
+    </details>
+  </section>
+
+  <!-- ============ RESULTS ============ -->
+  <section class="panel results" aria-live="polite">
+    <div class="results-head">
+      <div>
+        <div class="results-kicker">CAPACITY DEMAND → CONFIG RECOMMENDATION</div>
+        <div class="results-title" id="result-title">等待计算</div>
+      </div>
+      <div class="head-actions">
+        <button type="button" class="btn" id="btn-copy">复制摘要</button>
+        <button type="button" class="btn primary" id="btn-print">导出 PDF</button>
+      </div>
+    </div>
+
+    <!-- Step 1: demand -->
+    <div class="res-section demand-section">
+      <div class="res-title"><h3>01 · 算力需求计算</h3><span>根据已选场景与业务量先计算需求</span></div>
+      <div class="kpi-row inline three-cols">
+        <div class="kpi dark">
+          <div class="kpi-label">每日 LLM Tokens</div>
+          <div class="kpi-value" id="m-tokens">—</div>
+          <div class="kpi-sub" id="s-tokens">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">总峰值吞吐</div>
+          <div class="kpi-value" id="m-peak">—</div>
+          <div class="kpi-sub" id="s-peak">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">峰值并发深度任务</div>
+          <div class="kpi-value" id="m-conc">—</div>
+          <div class="kpi-sub" id="s-conc">—</div>
+        </div>
+      </div>
+      <div class="summary-strip" id="summaryBox"></div>
+      <div class="cat-summary" id="catSummary"></div>
+      <div class="gap-note"><b>口径说明：</b>AI 办公 / AI 流程自动化偏 ITSM，AI 运维分析 / AI 运维自动化偏 ITOM。<b>缺口：</b>办公缺通用文档/总结/数据处理；流程自动化缺工单处置执行；运维自动化缺 Proxy 代理执行 / 补丁修复。</div>
+    </div>
+
+    <!-- Step 2: recommendation config -->
+    <div class="res-section config-section">
+      <div class="config-head">
+        <div class="res-title"><h3>02 · 模型与 GPU 配置推荐</h3><span>先确定模型与 GPU，再给出「入门部署」和「标准业务」两种卡配置</span></div>
+      </div>
+      <div class="gap-note" style="margin:0 0 12px"><b>填写说明：</b>带「深度池」标签的场景（RCA / 一键诊断）需要填写右侧「深度池模型 / 深度池 GPU」；其余通用池场景填写左侧「通用池模型 / 通用池 GPU」。</div>
+      <div class="model-config-grid">
+        <div class="mc">
+          <div class="mc-title">通用池模型 <span>高吞吐 / 均衡场景</span></div>
+          <div class="selrow"><select id="generalModel"></select><div class="minfo" id="generalModelInfo"></div></div>
+        </div>
+        <div class="mc">
+          <div class="mc-title">深度池模型 <span>RCA / 深度推理</span></div>
+          <div class="selrow"><select id="deepModel"></select><div class="minfo" id="deepModelInfo"></div></div>
+        </div>
+      </div>
+      <div class="gpu-config">
+        <div class="gpu-grid">
+          <div><label>通用池 GPU 型号</label><select id="generalGpu"></select><div class="minfo" id="generalGpuInfo"></div></div>
+          <div><label>深度池 GPU 型号</label><select id="deepGpu"></select><div class="minfo" id="deepGpuInfo"></div></div>
+        </div>
+      </div>
+
+      <div class="kpi-row inline config-kpis">
+        <div class="kpi dark">
+          <div class="kpi-label">标准业务配置</div>
+          <div class="kpi-value" id="m-gpu">—</div>
+          <div class="kpi-sub" id="s-gpu">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">入门部署配置</div>
+          <div class="kpi-value" id="m-entry">—</div>
+          <div class="kpi-sub" id="s-entry">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">通用池（标准）</div>
+          <div class="kpi-value" id="m-gen">—</div>
+          <div class="kpi-sub" id="s-gen">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">深度池（标准）</div>
+          <div class="kpi-value" id="m-deep">—</div>
+          <div class="kpi-sub" id="s-deep">—</div>
+        </div>
+      </div>
+
+      <div class="res-title" style="margin-top:18px"><h3>两种卡配置</h3><span>入门=仅保证模型可部署；标准=按业务量估算满足正常使用</span></div>
+      <div class="tier-grid" id="resultBox"></div>
+    </div>
+
+    <div class="res-section">
+      <div class="res-title"><h3>计算拆分</h3><span>Token → 峰值吞吐 → 实例 → 卡数</span></div>
+      <div class="breakdown-wrap">
+        <table class="breakdown">
+          <thead><tr><th>项目</th><th>计算 / 取值</th><th>结果</th></tr></thead>
+          <tbody id="breakdown-body"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="res-section">
+      <div class="res-title"><h3>场景明细</h3><span>每个已选场景的每日 Tokens 与峰值吞吐</span></div>
+      <details class="res-sub-details" id="ucDetailDetails">
+        <summary>展开查看各场景明细 <span class="cnt" id="ucDetailCount">—</span></summary>
+        <div class="uc-detail-wrap">
+          <table class="uc-detail">
+            <thead><tr><th>名称</th><th>池</th><th>峰均比</th><th>每日 Tokens</th><th>峰值吞吐 (tok/s)</th></tr></thead>
+            <tbody id="ucDetailBody"></tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+
+    <div class="res-section">
+      <div class="res-title"><h3>风险与提示</h3><span>根据输入实时触发</span></div>
+      <div class="warnings" id="warnings"></div>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn" id="btn-reset">恢复默认</button>
+    </div>
+    <div class="disclaimer">
+      本工具为售前快速估算，Token 驱动系数、模型吞吐、显存均为工程经验值，非交付承诺；实际 GPU 需求须在客户现场完成 POC 压测后按实测结果校正。云 API 模型不可用于本地私有化估算。
+    </div>
+  </section>
+
+  <section class="appendix-wrap" aria-label="参考数据附录">
+    <details class="apx" id="apxModel">
+      <summary>模型库参考 · 40 个模型</summary>
+      <div class="apx-body">
+        <div class="apx-toolbar">
+          <input type="search" id="modelSearch" placeholder="搜索模型 / 厂商 / 参数 / 推荐卡型..." />
+          <span class="meta" id="modelCount">—</span>
+        </div>
+        <div class="table-scroll"><table class="ref" id="modelTable"></table></div>
+      </div>
+    </details>
+    <details class="apx" id="apxGpu">
+      <summary>GPU 型号库 · 18 款<span class="hint">单卡显存、FP16、FP8、生态与参考价</span></summary>
+      <div class="apx-body">
+        <div class="table-scroll"><table class="ref" id="gpuTable"></table></div>
+      </div>
+    </details>
+    <details class="apx" id="apxServer">
+      <summary>GPU 服务器整机样例<span class="hint">轻量 · 标准 参考配置</span></summary>
+      <div class="apx-body"><div class="server-grid" id="serverBox"></div></div>
+    </details>
+  </section>
+
+  <div class="page-foot">
+    <span>Castrel 售前算力评估计算器 · 原型 v1.1</span>
+    <span>2026-12-29 · 22 个场景 + 18 款 GPU · 统一总 token 口径</span>
+  </div>
+</main>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
